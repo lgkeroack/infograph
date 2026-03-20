@@ -221,6 +221,18 @@ function fixColors(node: RectNode, avoid: string[] = []): RectNode {
 
 const MAX_DEPTH = 6;
 
+function useIsMobile(breakpoint = 768) {
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    const mql = window.matchMedia(`(max-width: ${breakpoint}px)`);
+    setIsMobile(mql.matches);
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mql.addEventListener("change", handler);
+    return () => mql.removeEventListener("change", handler);
+  }, [breakpoint]);
+  return isMobile;
+}
+
 function subtreeDepth(node: RectNode): number {
   let max = 0;
   if (node.children) {
@@ -502,6 +514,7 @@ function DataPanel({
   onUnsplit,
   onRemoveSubset,
   onClose,
+  isMobile,
 }: {
   rows: DataRow[];
   rootName: string;
@@ -512,6 +525,7 @@ function DataPanel({
   onUnsplit: (parentId: string) => void;
   onRemoveSubset: (parentId: string) => void;
   onClose: () => void;
+  isMobile: boolean;
 }) {
   const [width, setWidth] = useState(320);
   const dragging = useRef(false);
@@ -543,19 +557,57 @@ function DataPanel({
     window.addEventListener("mouseup", onMouseUp);
   }, [width, onMouseMove, onMouseUp]);
 
+  const onTouchMoveHandler = useCallback((e: TouchEvent) => {
+    if (!dragging.current) return;
+    const delta = startX.current - e.touches[0].clientX;
+    setWidth(Math.max(240, Math.min(600, startW.current + delta)));
+  }, []);
+
+  const onTouchEndHandler = useCallback(() => {
+    dragging.current = false;
+    window.removeEventListener("touchmove", onTouchMoveHandler);
+    window.removeEventListener("touchend", onTouchEndHandler);
+  }, [onTouchMoveHandler]);
+
+  const onTouchStart = useCallback((e: React.TouchEvent) => {
+    dragging.current = true;
+    startX.current = e.touches[0].clientX;
+    startW.current = width;
+    window.addEventListener("touchmove", onTouchMoveHandler);
+    window.addEventListener("touchend", onTouchEndHandler);
+  }, [width, onTouchMoveHandler, onTouchEndHandler]);
+
+  const btnClass = isMobile
+    ? "px-2.5 py-1.5 rounded text-xs font-medium bg-zinc-700 text-zinc-300 hover:bg-zinc-600 hover:text-white transition-colors cursor-pointer"
+    : "px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-700 text-zinc-300 hover:bg-zinc-600 hover:text-white transition-colors cursor-pointer";
+
+  const removeBtnClass = isMobile
+    ? "px-2.5 py-1.5 rounded text-xs font-medium bg-red-900/50 text-red-300 hover:bg-red-800/60 hover:text-red-200 transition-colors cursor-pointer"
+    : "px-1.5 py-0.5 rounded text-[10px] font-medium bg-red-900/50 text-red-300 hover:bg-red-800/60 hover:text-red-200 transition-colors cursor-pointer";
+
   return (
-    <div className="h-full bg-zinc-900 text-zinc-100 flex flex-col border-l border-zinc-700 shrink-0 relative" style={{ width }}>
-      <div
-        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-zinc-500/40 transition-colors z-10"
-        onMouseDown={onDragStart}
-      />
+    <div
+      className={
+        isMobile
+          ? "fixed inset-0 z-20 bg-zinc-900 text-zinc-100 flex flex-col safe-top safe-bottom"
+          : "h-full bg-zinc-900 text-zinc-100 flex flex-col border-l border-zinc-700 shrink-0 relative"
+      }
+      style={isMobile ? undefined : { width }}
+    >
+      {!isMobile && (
+        <div
+          className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-zinc-500/40 transition-colors z-10"
+          onMouseDown={onDragStart}
+          onTouchStart={onTouchStart}
+        />
+      )}
       <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-700">
         <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-300">Data</h2>
         <button
           onClick={onClose}
-          className="text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+          className="text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer p-1"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg xmlns="http://www.w3.org/2000/svg" width={isMobile ? 20 : 16} height={isMobile ? 20 : 16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
           </svg>
         </button>
@@ -568,12 +620,12 @@ function DataPanel({
           value={rootName}
           onChange={(e) => onRootNameChange(e.target.value)}
           placeholder="The whole"
-          className="w-full bg-zinc-800 text-zinc-100 text-sm rounded-md px-3 py-1.5 outline-none border border-zinc-700 focus:border-zinc-500 transition-colors"
+          className={`w-full bg-zinc-800 text-zinc-100 rounded-md px-3 outline-none border border-zinc-700 focus:border-zinc-500 transition-colors ${isMobile ? "text-base py-2.5" : "text-sm py-1.5"}`}
         />
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        <table className="w-full text-xs">
+        <table className={`w-full ${isMobile ? "text-sm" : "text-xs"}`}>
           <thead>
             <tr className="text-zinc-500 uppercase tracking-wider border-b border-zinc-700">
               <th className="text-left px-4 py-2 font-medium">Label</th>
@@ -583,11 +635,11 @@ function DataPanel({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id} className="border-b border-zinc-800 hover:bg-zinc-800/50">
-                <td className="px-4 py-1.5">
-                  <div className="flex items-center gap-1.5" style={{ paddingLeft: row.depth * 12 }}>
+              <tr key={row.id} className={`border-b border-zinc-800 hover:bg-zinc-800/50 ${isMobile ? "min-h-[44px]" : ""}`}>
+                <td className={`px-4 ${isMobile ? "py-2.5" : "py-1.5"}`}>
+                  <div className="flex items-center gap-1.5" style={{ paddingLeft: row.depth * (isMobile ? 16 : 12) }}>
                     <span
-                      className="w-2.5 h-2.5 rounded-sm shrink-0"
+                      className={`${isMobile ? "w-3 h-3" : "w-2.5 h-2.5"} rounded-sm shrink-0`}
                       style={{ backgroundColor: row.color }}
                     />
                     <span className="text-zinc-300 truncate" title={row.label}>
@@ -595,21 +647,21 @@ function DataPanel({
                     </span>
                   </div>
                 </td>
-                <td className="px-2 py-1.5">
+                <td className={`px-2 ${isMobile ? "py-2.5" : "py-1.5"}`}>
                   <input
                     type="text"
                     value={row.customLabel}
                     onChange={(e) => onUpdateLabel(row.id, e.target.value)}
                     placeholder="—"
-                    className="w-full bg-transparent text-zinc-200 outline-none border-b border-transparent focus:border-zinc-600 transition-colors"
+                    className={`w-full bg-transparent text-zinc-200 outline-none border-b border-transparent focus:border-zinc-600 transition-colors ${isMobile ? "text-base py-1" : ""}`}
                   />
                 </td>
-                <td className="px-4 py-1.5">
-                  <div className="flex items-center justify-end gap-1">
+                <td className={`px-4 ${isMobile ? "py-2.5" : "py-1.5"}`}>
+                  <div className={`flex items-center justify-end ${isMobile ? "gap-1.5" : "gap-1"}`}>
                     {row.canSplit && (
                       <button
                         onClick={() => onSplit(row.id)}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-700 text-zinc-300 hover:bg-zinc-600 hover:text-white transition-colors cursor-pointer"
+                        className={btnClass}
                         title="Split"
                       >
                         Split
@@ -618,7 +670,7 @@ function DataPanel({
                     {row.canSubset && (
                       <button
                         onClick={() => onSubset(row.id)}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-700 text-zinc-300 hover:bg-zinc-600 hover:text-white transition-colors cursor-pointer"
+                        className={btnClass}
                         title="Subset"
                       >
                         Sub
@@ -627,7 +679,7 @@ function DataPanel({
                     {row.hasChildren && (
                       <button
                         onClick={() => onUnsplit(row.id)}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-700 text-zinc-300 hover:bg-zinc-600 hover:text-white transition-colors cursor-pointer"
+                        className={btnClass}
                         title="Merge children"
                       >
                         Merge
@@ -636,7 +688,7 @@ function DataPanel({
                     {row.type === "subset" && row.parentId && (
                       <button
                         onClick={() => onRemoveSubset(row.parentId!)}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-red-900/50 text-red-300 hover:bg-red-800/60 hover:text-red-200 transition-colors cursor-pointer"
+                        className={removeBtnClass}
                         title="Remove subset"
                       >
                         &times;
@@ -654,6 +706,7 @@ function DataPanel({
 }
 
 export default function Home() {
+  const isMobile = useIsMobile();
   const [tree, setTree] = useState<RectNode>({
     id: "0",
     color: FLAT_COLORS[0],
@@ -670,13 +723,17 @@ export default function Home() {
 
   useEffect(() => {
     if (!showExportMenu) return;
-    function handleClickOutside(e: MouseEvent) {
+    function handleClickOutside(e: MouseEvent | TouchEvent) {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
         setShowExportMenu(false);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+    };
   }, [showExportMenu]);
 
   function downloadDataUrl(dataUrl: string, filename: string) {
@@ -769,14 +826,14 @@ export default function Home() {
   return (
     <main className="h-screen bg-white flex overflow-hidden relative">
       <div className="flex-1 flex flex-col min-w-0 relative">
-        <div className="flex items-start justify-between px-6 pt-4 pb-2 shrink-0">
-          <div className="pointer-events-none">
-            <h1 className="text-black text-lg uppercase leading-tight" style={{ fontFamily: "Impact, 'Arial Black', sans-serif" }}>
+        <div className="flex items-start justify-between px-3 sm:px-6 pt-3 sm:pt-4 pb-2 shrink-0">
+          <div className="pointer-events-none min-w-0 flex-1 mr-2">
+            <h1 className="text-black text-xs sm:text-lg uppercase leading-tight truncate" style={{ fontFamily: "Impact, 'Arial Black', sans-serif" }}>
               a subset of a segment of a slice
             </h1>
-            <p className="text-zinc-500 text-xs mt-0.5">organize your thoughts</p>
+            <p className="text-zinc-500 text-[10px] sm:text-xs mt-0.5">organize your thoughts</p>
           </div>
-          <div className="flex flex-col items-center gap-2">
+          <div className="flex flex-row sm:flex-col items-center gap-1.5 sm:gap-2 shrink-0">
           {hasChanges && (
             <button
               onClick={handleReset}
@@ -810,10 +867,10 @@ export default function Home() {
               </svg>
             </button>
             {showExportMenu && (
-              <div className="absolute right-0 mt-1 bg-zinc-800 rounded-lg shadow-lg border border-zinc-700 overflow-hidden min-w-[120px]">
-                <button onClick={handleExportPNG} className="w-full text-left px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors cursor-pointer">PNG</button>
-                <button onClick={handleExportJPEG} className="w-full text-left px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors cursor-pointer">JPEG</button>
-                <button onClick={handleExportSVG} className="w-full text-left px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors cursor-pointer">SVG</button>
+              <div className="absolute right-0 mt-1 bg-zinc-800 rounded-lg shadow-lg border border-zinc-700 overflow-hidden min-w-[120px] z-20">
+                <button onClick={handleExportPNG} className="w-full text-left px-4 py-2.5 sm:py-2 text-sm text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors cursor-pointer">PNG</button>
+                <button onClick={handleExportJPEG} className="w-full text-left px-4 py-2.5 sm:py-2 text-sm text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors cursor-pointer">JPEG</button>
+                <button onClick={handleExportSVG} className="w-full text-left px-4 py-2.5 sm:py-2 text-sm text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors cursor-pointer">SVG</button>
               </div>
             )}
           </div>
@@ -830,13 +887,13 @@ export default function Home() {
         </div>
         </div>
 
-        <div className="flex-1 flex items-center justify-center px-8 pb-8 min-h-0">
+        <div className="flex-1 flex items-center justify-center px-3 pb-3 sm:px-8 sm:pb-8 min-h-0">
           <div
             ref={chartRef}
             style={{
               width: "100%",
               height: "100%",
-              maxWidth: "calc(100% * 8.5 / 11)",
+              maxWidth: isMobile ? "100%" : "calc(100% * 8.5 / 11)",
               maxHeight: "100%",
             }}
           >
@@ -856,15 +913,16 @@ export default function Home() {
           onUnsplit={handleUnsplit}
           onRemoveSubset={handleRemoveSubset}
           onClose={() => setShowDataPanel(false)}
+          isMobile={isMobile}
         />
       )}
 
       {showHelp && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-30" onClick={() => setShowHelp(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 p-6" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-30 p-4" onClick={() => setShowHelp(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 sm:p-6 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-zinc-900">How to use this tool</h2>
-              <button onClick={() => setShowHelp(false)} className="text-zinc-400 hover:text-zinc-600 cursor-pointer">
+              <h2 className="text-base sm:text-lg font-bold text-zinc-900">How to use this tool</h2>
+              <button onClick={() => setShowHelp(false)} className="text-zinc-400 hover:text-zinc-600 cursor-pointer p-1 -mr-1">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
@@ -873,27 +931,27 @@ export default function Home() {
             <p className="text-sm text-zinc-500 mb-4">This is a small tool which lets you graph and organize your thoughts around subsets of wholes. How many users are you actually thinking of? How are your sets organized within each other? Sometimes it&apos;s easier to discuss these concepts with visuals.</p>
             <div className="space-y-3 text-sm text-zinc-600">
               <div className="flex gap-3">
-                <span className="text-zinc-400 font-mono text-xs mt-0.5">1</span>
-                <p><strong>Click a rectangle</strong> to see options: Split divides it in two, Subset nests a smaller rectangle inside.</p>
+                <span className="text-zinc-400 font-mono text-xs mt-0.5 shrink-0">1</span>
+                <p><strong>Tap a rectangle</strong> to see options: Split divides it in two, Subset nests a smaller rectangle inside.</p>
               </div>
               <div className="flex gap-3">
-                <span className="text-zinc-400 font-mono text-xs mt-0.5">2</span>
+                <span className="text-zinc-400 font-mono text-xs mt-0.5 shrink-0">2</span>
                 <p><strong>Add custom labels</strong> by typing in the line at the center of any rectangle.</p>
               </div>
               <div className="flex gap-3">
-                <span className="text-zinc-400 font-mono text-xs mt-0.5">3</span>
-                <p><strong>Rename the root</strong> by clicking the underlined title text on the main rectangle.</p>
+                <span className="text-zinc-400 font-mono text-xs mt-0.5 shrink-0">3</span>
+                <p><strong>Rename the root</strong> by tapping the underlined title text on the main rectangle.</p>
               </div>
               <div className="flex gap-3">
-                <span className="text-zinc-400 font-mono text-xs mt-0.5">4</span>
+                <span className="text-zinc-400 font-mono text-xs mt-0.5 shrink-0">4</span>
                 <p><strong>Keep going</strong> — splits and subsets are recursive up to 6 levels deep.</p>
               </div>
               <div className="flex gap-3">
-                <span className="text-zinc-400 font-mono text-xs mt-0.5">5</span>
+                <span className="text-zinc-400 font-mono text-xs mt-0.5 shrink-0">5</span>
                 <p><strong>Reset</strong> with the arrow button in the top right to start over.</p>
               </div>
               <div className="flex gap-3">
-                <span className="text-zinc-400 font-mono text-xs mt-0.5">6</span>
+                <span className="text-zinc-400 font-mono text-xs mt-0.5 shrink-0">6</span>
                 <p><strong>Open the data panel</strong> with the bar chart button to view and edit the hierarchy as a table.</p>
               </div>
             </div>
@@ -903,7 +961,7 @@ export default function Home() {
       )}
 
       {depthWarning && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 bg-zinc-900 text-white text-sm font-medium px-5 py-3 rounded-xl shadow-lg animate-[fadeIn_0.15s_ease-out]">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 bg-zinc-900 text-white text-xs sm:text-sm font-medium px-4 py-2.5 sm:px-5 sm:py-3 rounded-xl shadow-lg animate-[fadeIn_0.15s_ease-out] max-w-[90vw] text-center safe-bottom">
           Maximum depth of {MAX_DEPTH} levels reached
         </div>
       )}
